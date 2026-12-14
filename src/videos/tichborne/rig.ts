@@ -1,0 +1,220 @@
+// Original puppet cast: head, body (with posable arms) and legs are drawn on separate canvases so each part can move.
+// Design space: head centre (0,0), neck y 90, hips y 340, soles y 566.
+export const K = "#241726";
+export type Expr = "plan" | "shock" | "grin" | "stern" | "worry" | "smug" | "talk" | "sad" | "cry";
+export type Kind = "vest" | "apron" | "uniform" | "dress" | "kid" | "plain" | "coat" | "cloak" | "tunic" | "habit";
+export type Look = { c: string; pat?: "plaid" | "stripe" | "dots"; kind: Kind; hair?: [string, "sweep" | "spike" | "bun" | "curl" | "wig" | "tonsure"]; hat?: "peeler" | "top" | "cap" | "bonnet" | "bonnet2" | "wide" | "fox" | "bandana" | "tricorn" | "chaperon" | "wimple" | "tam"; chops?: string; hatCol?: string; skin?: string; glasses?: boolean; beard?: string; legs?: string; moustache?: string; locks?: string; freckles?: boolean; curlStache?: boolean };
+type G = CanvasRenderingContext2D;
+const P = (g: G, d: string, f: string | CanvasGradient | CanvasPattern | null = null, w = 9, col = K) => {
+  const p = new Path2D(d); g.lineJoin = g.lineCap = "round";
+  if (f) { g.fillStyle = f; g.fill(p); }
+  if (w) { g.lineWidth = w; g.strokeStyle = col; g.stroke(p); }
+};
+const E = (g: G, x: number, y: number, rx: number, ry: number, f: string, w = 0, gem = false) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fillStyle = f; g.fill(); if (w) { g.lineWidth = w; g.strokeStyle = K; g.stroke(); } if (gem) { g.beginPath(); g.ellipse(x - rx * 0.3, y - ry * 0.35, rx * 0.36, ry * 0.3, 0, 0, 7); g.fillStyle = "#fffbe6"; g.fill(); } };
+// ---------- render polish: applied to a finished drawing, clipped to its own silhouette
+let tmp: HTMLCanvasElement | null = null;
+/** key sheen (top left), cool falloff (bottom right) and a bright inner rim just inside the ink line */
+const polish = (g: G, w: number, h: number, kx: number, ky: number, r: number) => {
+  const cv = g.canvas, W = cv.width, H = cv.height, k = W / w;
+  if (!tmp) tmp = document.createElement("canvas");
+  const t = tmp, q = t.getContext("2d")!;
+  // overlay / multiply keep the ink lines dark and the colours saturated
+  const wash = (mode: GlobalCompositeOperation, fill: (c: G) => CanvasGradient) => { t.width = W; t.height = H; q.setTransform(1, 0, 0, 1, 0, 0); q.drawImage(cv, 0, 0); q.globalCompositeOperation = "source-in"; q.setTransform(k, 0, 0, k, 0, 0); q.fillStyle = fill(q); q.fillRect(0, 0, w, h); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = mode; g.drawImage(t, 0, 0); g.restore(); };
+  wash("overlay", (c) => { const a = c.createRadialGradient(kx, ky, 4, kx, ky, r); a.addColorStop(0, "rgba(255,255,255,.8)"); a.addColorStop(0.5, "rgba(255,255,255,.28)"); a.addColorStop(1, "rgba(255,255,255,0)"); return a; });
+  wash("multiply", (c) => { const a = c.createLinearGradient(kx, ky, kx + r * 1.5, ky + r * 1.15); a.addColorStop(0, "rgba(120,96,200,0)"); a.addColorStop(0.5, "rgba(120,96,200,.06)"); a.addColorStop(1, "rgba(104,80,190,.62)"); return a; });
+  const band = (dx0: number, dy0: number, dx1: number, dy1: number, col: string, al: number, mode: GlobalCompositeOperation) => {
+    t.width = W; t.height = H; q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = "source-over"; q.drawImage(cv, dx0 * k, dy0 * k); q.globalCompositeOperation = "destination-out"; q.drawImage(cv, dx1 * k, dy1 * k);
+    q.globalCompositeOperation = "source-in"; q.fillStyle = col; q.fillRect(0, 0, W, H); q.globalCompositeOperation = "destination-in"; q.drawImage(cv, 0, 0);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = mode; g.globalAlpha = al; g.drawImage(t, 0, 0); g.restore();
+  };
+  band(-12, -5, -22, -9, "#ffe6c0", 0.95, "overlay"); band(12, 10, 18, 15, "#ffffff", 0.55, "overlay");
+};
+const pats = new Map<string, CanvasPattern>();
+const pattern = (g: G, k: string) => {
+  let p = pats.get(k);
+  if (!p) {
+    const c = document.createElement("canvas"); c.width = c.height = 34; const q = c.getContext("2d")!;
+    if (k === "plaid") { q.strokeStyle = "rgba(0,0,0,.22)"; q.lineWidth = 5; for (const v of [8, 25]) { q.strokeRect(-9, v, 60, 0.01); q.beginPath(); q.moveTo(0, v); q.lineTo(34, v); q.moveTo(v, 0); q.lineTo(v, 34); q.stroke(); } q.strokeStyle = "rgba(255,233,168,.5)"; q.lineWidth = 2; q.beginPath(); q.moveTo(0, 17); q.lineTo(34, 17); q.moveTo(17, 0); q.lineTo(17, 34); q.stroke(); }
+    if (k === "stripe") { q.fillStyle = "rgba(0,0,0,.2)"; q.fillRect(3, 0, 4, 34); q.fillRect(20, 0, 4, 34); }
+    if (k === "dots") { q.fillStyle = "rgba(255,255,255,.65)"; for (const [x, y] of [[9, 9], [26, 26]]) { q.beginPath(); q.arc(x, y, 4, 0, 7); q.fill(); } }
+    p = g.createPattern(c, "repeat")!; pats.set(k, p);
+  }
+  return p;
+};
+const E2 = (g: G, x: number, y: number, rx: number, ry: number, rot: number, al: number) => { const a = g.createRadialGradient(0, 0, 0, 0, 0, 1); a.addColorStop(0, `rgba(255,255,255,${al})`); a.addColorStop(0.6, `rgba(255,255,255,${al * 0.7})`); a.addColorStop(1, "rgba(255,255,255,0)"); g.save(); g.translate(x, y); g.rotate(rot); g.scale(rx, ry); g.fillStyle = a; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); g.restore(); };
+const HEAD = "M-112 -2 C-116 -78 -62 -112 4 -112 C72 -112 116 -70 114 2 C111 70 62 106 2 106 C-60 106 -108 70 -112 -2Z";
+
+/** head card: canvas 420 x 480 units, origin at (210, 290) */
+export const HEAD_BOX = { w: 420, h: 480, ox: 210, oy: 290 };
+/** one teardrop path per eye, in face space (eye centre x0, lower lid y 30): well at the lid, slide down the cheek, hang at
+ *  the jaw, drop. u = 0..1 phase of this drop (pure function of time). Returns nothing outside the face transform. */
+const tearDrop = (g: G, x0: number, side: number, u: number) => {
+  const lidY = 30, jx = x0 + side * 16, jy = 100;
+  // wet streak from the lid down to the drop (always there once crying, brighter behind a moving drop)
+  const bez = (v: number): [number, number] => { const a = (1 - v) * (1 - v), b = 2 * v * (1 - v), c = v * v; return [a * x0 + b * (x0 + side * 4) + c * jx, a * (lidY + 6) + b * 66 + c * jy]; };
+  g.save(); g.lineCap = "round"; g.strokeStyle = "rgba(150,215,255,.45)"; g.lineWidth = 7; g.beginPath(); g.moveTo(x0, lidY + 4);
+  for (let i = 1; i <= 12; i++) { const [x, y] = bez(i / 12); g.lineTo(x, y); } g.stroke();
+  g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x0 - side * 2, lidY + 6); for (let i = 1; i <= 10; i++) { const [x, y] = bez(i / 12); g.lineTo(x - side * 2, y); } g.stroke(); g.restore();
+  // the lid pool: a shining line of water along the lower lid
+  P(g, `M${x0 - 20} ${lidY - 2}Q${x0} ${lidY + 8} ${x0 + 20} ${lidY - 2}`, null, 5, "rgba(170,225,255,.9)");
+  const drop = (x: number, y: number, r: number, stretch: number, al = 1) => {
+    g.save(); g.globalAlpha = al; g.translate(x, y);
+    P(g, `M0 ${-r * stretch * 1.6}C${r * 0.5} ${-r * stretch * 0.6} ${r} ${-r * 0.1} ${r} ${r * 0.35}C${r} ${r * 1.1} ${-r} ${r * 1.1} ${-r} ${r * 0.35}C${-r} ${-r * 0.1} ${-r * 0.5} ${-r * stretch * 0.6} 0 ${-r * stretch * 1.6}Z`, "#8fd6ff", 4);
+    E(g, -r * 0.35, r * 0.1, r * 0.28, r * 0.42, "rgba(255,255,255,.9)"); g.restore();
+  };
+  if (u < 0.28) { const r = 3 + 8 * (u / 0.28); drop(x0, lidY + r * 0.5, r, 0.7); }                     // welling at the lid
+  else if (u < 0.7) { const v = (u - 0.28) / 0.42, w = v * v * (3 - 2 * v), [x, y] = bez(w); drop(x, y, 11, 1.2 + 0.4 * w); } // rolling down the cheek
+  else if (u < 0.8) { drop(jx, jy + 4 * ((u - 0.7) / 0.1), 11, 1.5); }                                    // hanging at the jaw
+  else { const v = (u - 0.8) / 0.2; drop(jx + side * 3 * v, jy + 4 + 80 * v * v, 10, 1.3, 1 - Math.max(0, v - 0.6) / 0.4); } // falling
+};
+export const drawHead = (g: G, o: Look, e: Expr, look: number, lid: boolean, open: boolean, tear = -1) => {
+  g.save(); g.translate(HEAD_BOX.ox, HEAD_BOX.oy);
+  if (o.locks) { P(g, "M-112 -30C-150 0 -146 70 -128 112C-120 140 -96 136 -92 108L-70 60L74 60L96 108C100 136 124 140 132 112C150 70 154 0 116 -30Z", o.locks, 10); for (const s of [-1, 1]) { P(g, `M${s * 126} 10Q${s * 136} 60 ${s * 114} 112`, null, 5, "rgba(36,23,38,.4)"); P(g, `M${s * 120} 0Q${s * 124} 30 ${s * 118} 60`, null, 7, "rgba(255,255,255,.35)"); } }
+  if (o.hair?.[1] === "wig") { P(g, "M-120 -40C-170 -20 -176 40 -158 70C-178 100 -160 140 -128 138C-100 150 -84 130 -80 110L80 110C86 132 104 150 130 138C162 140 180 100 160 70C178 40 172 -20 122 -40Z", o.hair[0], 10); for (const s of [-1, 1]) for (const y of [0, 50, 96]) P(g, `M${s * 150} ${y}q${-s * 22} 12 ${-s * 6} 30`, null, 4, "rgba(36,23,38,.45)"); }
+  if (o.hat === "wimple") P(g, "M-124 -40C-150 -150 150 -150 124 -40C150 40 128 110 172 178Q90 150 62 112L-62 112Q-90 150 -172 178C-128 110 -150 40 -124 -40Z", "#f6f0e2", 10);
+  const sk = o.skin ?? "#fff1df", gr = g.createRadialGradient(-32, -50, 10, 0, 0, 190);
+  gr.addColorStop(0, o.skin ? "#f0c8a0" : "#ffffff"); gr.addColorStop(0.5, sk); gr.addColorStop(1, o.skin ? "#8a5a58" : "#cfa6c0");
+  if (o.hat === "bonnet") P(g, "M-136 30C-150 -90 -80 -150 4 -150C92 -150 150 -90 138 30C110 120 70 150 2 150C-70 150 -112 120 -136 30Z", "#f3d9a0", 10);
+  if (o.hat === "bonnet2") { const c = o.hatCol ?? "#f3e6c8"; P(g, "M-156 70C-206 -70 -140 -206 4 -210C148 -206 214 -70 160 70C140 56 128 30 118 4L-116 4C-126 30 -140 56 -156 70Z", c, 11); P(g, "M-132 40C-170 -70 -116 -176 4 -180C124 -176 176 -70 136 40", null, 16, "#0b7a4e"); }
+  P(g, HEAD, gr, 11); P(g, "M110 18C104 72 60 109 2 109C-50 109 -94 80 -107 34", null, 15);
+  if (o.beard) P(g, "M-84 52Q-40 24 4 40Q50 24 90 50Q70 112 4 116Q-62 112 -84 52Z", o.beard, 7);
+  if (o.chops) for (const s of [-1, 1]) { P(g, `M${s * 112} -34Q${s * 142} 6 ${s * 128} 30Q${s * 150} 52 ${s * 120} 64Q${s * 130} 90 ${s * 96} 88Q${s * 84} 112 ${s * 60} 92Q${s * 50} 72 ${s * 76} 56Q${s * 98} 30 ${s * 90} -30Z`, o.chops, 8); P(g, `M${s * 106} 4Q${s * 116} 38 ${s * 88} 70`, null, 5, "rgba(255,225,180,.7)"); }
+  // ---- face, shifted toward the look direction
+  g.save(); g.translate(look * 24, 0); g.scale(1 - Math.abs(look) * 0.06, 1);
+  const eye = (x: number, r = 23, px = 0, py = 0, half = false) => {
+    if (lid) { P(g, `M${x - r} 4Q${x} 16 ${x + r} 4`, null, 8); return; }
+    E(g, x, 2, r, r + 5, "#fff", 6); E2(g, x, 12, r * 0.95, r, 0, 0); E(g, x + px + look * 7, 2 + py, 11, 12, "#3a2418"); E(g, x + px + look * 7, 3 + py, 7, 8, "#120a14"); E(g, x + px + look * 7 - 4, -3 + py, 4.2, 4.2, "#fff"); E(g, x + px + look * 7 + 4, 7 + py, 2, 2, "rgba(255,255,255,.75)"); { const c = g.createLinearGradient(0, -26, 0, 10); c.addColorStop(0, "rgba(70,40,120,.34)"); c.addColorStop(1, "rgba(70,40,120,0)"); g.save(); g.beginPath(); g.ellipse(x, 2, r - 3, r + 2, 0, 0, 7); g.clip(); g.fillStyle = c; g.fillRect(x - r, -30, 2 * r, 44); g.restore(); }
+    if (half) P(g, `M${x - r - 3} 2A${r + 3} ${r + 8} 0 0 1 ${x + r + 3} 2Z`, o.skin ? "#b87f58" : "#f1d9c6", 6);
+  };
+  const b = (...d: string[]) => d.forEach((x) => P(g, x, null, 9));
+  const mouth = (y = 62, rx = 20, ry = 22) => { E(g, 4, y, rx, ry, "#5a1e28", 6); g.save(); g.beginPath(); g.ellipse(4, y, rx - 3, ry - 3, 0, 0, 7); g.clip(); E(g, 4, y + ry * 0.7, rx * 0.7, ry * 0.5, "#e86e78"); g.fillStyle = "#fff"; g.fillRect(4 - rx, y - ry, rx * 2, ry * 0.45); g.restore(); };
+  if (e === "plan") { eye(-38, 23, 5, 4, true); eye(44, 23, 5, 4, true); b("M-64 -36L-18 -26", "M22 -32Q46 -54 70 -40"); }
+  if (e === "shock") { eye(-40, 30); eye(44, 30); b("M-66 -46Q-42 -62 -18 -48", "M22 -48Q46 -62 70 -46"); }
+  if (e === "grin") { P(g, "M-62 8Q-40 -22 -18 8", null, 8); P(g, "M24 8Q46 -22 68 8", null, 8); b("M-64 -34Q-42 -48 -18 -36", "M22 -36Q46 -48 70 -34"); }
+  if (e === "stern") { eye(-38, 21, 0, 5, true); eye(44, 21, 0, 5, true); b("M-68 -40L-14 -20", "M18 -20L74 -40"); }
+  if (e === "worry" || e === "sad") { eye(-38, 25, -2, 5); eye(44, 25, -2, 5); b("M-66 -32L-20 -50", "M22 -50L70 -32"); }
+  if (e === "smug") { eye(-38, 22, 7, 3, true); eye(44, 22, 7, 3, true); b("M-64 -34L-18 -34", "M22 -42Q46 -58 70 -46"); }
+  if (e === "talk") { eye(-38, 25); eye(44, 25); b("M-64 -36Q-42 -50 -18 -38", "M22 -38Q46 -50 70 -36"); }
+  if (e === "cry") { eye(-38, 23, -2, 6, true); eye(44, 23, -2, 6, true); b("M-66 -28Q-44 -40 -18 -54", "M22 -54Q48 -40 70 -28"); }
+  if (open && e !== "shock" && e !== "grin") mouth(64, 18, 17);
+  else if (e === "plan") P(g, "M-10 62Q24 76 48 50", null, 7);
+  else if (e === "shock") mouth(66, 18, open ? 28 : 22);
+  else if (e === "grin") { P(g, `M-36 42Q4 50 44 42Q36 ${open ? 98 : 86} 4 ${open ? 98 : 86}Q-28 ${open ? 98 : 86} -36 42Z`, "#5a1e28", 6); P(g, "M-29 47Q4 53 37 47L34 58Q4 63 -26 58Z", "#fff", 0); E(g, 4, 79, 16, 6, "#e86e78"); }
+  else if (e === "stern") P(g, "M-18 68Q4 54 28 68", null, 7);
+  else if (e === "worry") P(g, "M-22 66q12 -14 22 0t22 0", null, 7);
+  else if (e === "sad") P(g, "M-20 72Q4 50 30 72", null, 7);
+  else if (e === "cry") { P(g, "M-22 78Q-12 58 4 64Q20 58 32 78Q4 70 -22 78Z", "#5a1e28", 6); }
+  else P(g, "M-14 60Q24 74 50 50", null, 7);
+  if (o.freckles) for (const [x, y] of [[-66, 36], [-54, 46], [-44, 36], [52, 36], [64, 46], [74, 36]]) E(g, x, y, 4, 4, "#d08a5a");
+  if (o.moustache && o.curlStache) { const d = "M4 40C-30 28 -64 66 -100 54C-132 44 -128 4 -102 10C-86 16 -96 34 -108 28M4 40C38 28 72 66 108 54C140 44 136 4 110 10C94 16 104 34 116 28"; P(g, d, null, 25); P(g, d, null, 13, o.moustache); }
+  else if (o.moustache) { P(g, "M-4 78Q4 72 12 78L10 112Q4 124 -2 112Z", o.moustache, 5); P(g, "M4 36Q-20 26 -40 42Q-62 52 -74 30Q-70 66 -42 62Q-16 60 4 46Q24 60 50 62Q78 66 82 30Q70 52 48 42Q28 26 4 36Z", o.moustache, 5); P(g, "M-56 46Q-38 42 -22 36M24 36Q40 42 58 46", null, 5, "rgba(255,235,190,.75)"); }
+  // tears: drawn inside the face transform so they move with the eyes (look shift / squash); one drop per eye, staggered
+  if (tear >= 0 && (e === "cry" || e === "sad")) { tearDrop(g, -38, -1, (tear / 1.5) % 1); tearDrop(g, 44, 1, (tear / 1.5 + 0.47) % 1); }
+  if (o.glasses) { for (const x of [-38, 44]) { g.beginPath(); g.arc(x, 2, 36, 0, 7); g.lineWidth = 7; g.strokeStyle = "#8a5a1c"; g.stroke(); } P(g, "M-3 0Q3 -8 9 0", null, 7, "#8a5a1c"); }
+  g.restore();
+  { const c = g.createLinearGradient(0, -80, 0, -20); c.addColorStop(0, o.hat ? "rgba(60,26,90,.42)" : "rgba(60,26,90,.2)"); c.addColorStop(1, "rgba(60,26,90,0)"); g.save(); g.clip(new Path2D(HEAD)); g.fillStyle = c; g.fillRect(-130, -120, 260, 110); g.restore(); }
+  // ---- hair / hat
+  if (o.hat === "bandana") { const c = o.hatCol ?? "#e2453c"; P(g, "M100 -40Q150 -40 178 -4Q140 -6 120 -14Q150 14 152 44Q116 20 100 -14Z", c, 8); P(g, "M-120 -32Q-128 -128 4 -134Q134 -128 120 -32Q2 -74 -120 -32Z", c, 10); for (const [x, y] of [[-70, -74], [-30, -104], [20, -92], [62, -106], [84, -66], [-4, -116]]) E(g, x, y, 8, 8, "#fff2d8"); P(g, "M-92 -58Q-78 -106 -30 -120", null, 10, "rgba(255,255,255,.5)"); for (const x of [-96, -70, -44]) P(g, `M${x} -46Q${x - 14} -24 ${x - 2} -10Q${x + 8} -26 ${x + 16} -50Z`, o.hair?.[0] ?? "#f08a2c", 5); }
+  if (o.hat === "tricorn") { const c = o.hatCol ?? "#22335e"; P(g, "M-84 -70Q-80 -150 2 -154Q88 -150 88 -70Z", c, 9); P(g, "M-168 -120Q-120 -60 2 -104Q124 -60 172 -120Q176 -50 92 -52Q2 -78 -88 -52Q-172 -50 -168 -120Z", c, 10); P(g, "M-160 -106Q-112 -52 2 -94Q118 -52 164 -106", null, 8, "#f3c545"); E(g, 2, -88, 13, 13, "#f3c545", 5, true); P(g, "M-60 -120Q-52 -138 -30 -142", null, 8, "rgba(255,255,255,.4)"); }
+  if (o.hat === "fox") { const c = o.hatCol ?? "#1f5a48";
+    P(g, "M70 -104Q96 -214 176 -226Q214 -216 196 -176Q176 -120 104 -90Z", "#e2453c", 9); P(g, "M96 -104Q126 -170 182 -204M122 -126l34 -8M136 -150l34 -8", null, 4, "rgba(36,23,38,.5)");
+    P(g, "M-76 -70Q-92 -168 -44 -176Q4 -158 52 -176Q96 -168 80 -70Z", c, 10); P(g, "M-62 -150Q-66 -120 -60 -104", null, 11, "rgba(255,255,255,.45)");
+    P(g, "M-78 -108Q2 -92 82 -108L84 -72Q2 -56 -80 -72Z", "#f3c545", 7); P(g, "M-20 -106h44v38h-44z", "#fff2b8", 6); P(g, "M-6 -94h16v14h-16z", c, 4);
+    P(g, "M-196 -78Q-150 -92 -80 -82Q2 -70 84 -82Q156 -92 200 -78Q186 -44 100 -50Q2 -58 -96 -50Q-180 -44 -196 -78Z", c, 10); P(g, "M-178 -70Q-120 -80 -60 -72", null, 6, "rgba(255,255,255,.35)"); }
+  if (o.hat === "wide") { const c = o.hatCol ?? "#2a2a33"; P(g, "M-74 -66Q-84 -150 -40 -160Q4 -146 48 -160Q88 -150 78 -66Z", c, 10); P(g, "M-76 -96Q2 -80 80 -96L82 -68Q2 -52 -78 -68Z", "#c9962f", 6); P(g, "M-186 -62Q-120 -100 2 -82Q124 -100 188 -62Q120 -40 2 -50Q-118 -40 -186 -62Z", c, 10); P(g, "M60 -100Q120 -190 168 -150Q140 -130 96 -92Z", "#f3ead2", 7); P(g, "M-56 -140Q-60 -110 -52 -100", null, 9, "rgba(255,255,255,.4)"); }
+  if (o.hat === "chaperon") { const c = o.hatCol ?? "#8a1f5c";
+    P(g, "M-66 -112C-90 -214 -10 -262 64 -240C132 -216 150 -150 196 -128C204 -108 184 -96 166 -108C122 -130 104 -178 58 -188C34 -180 56 -140 66 -112Z", c, 10); P(g, "M-46 -150Q-46 -208 14 -228", null, 10, "rgba(255,255,255,.42)");
+    E(g, 184, -94, 19, 19, "#f3c545", 7, true); P(g, "M172 -90h26", null, 4);
+    P(g, "M96 -96Q164 -70 150 20Q146 66 168 104Q122 104 112 56Q104 -10 82 -66Z", c, 9);
+    P(g, "M-132 -62C-130 -134 130 -134 132 -62C136 -34 108 -36 96 -48C40 -82 -42 -82 -98 -48C-112 -36 -136 -34 -132 -62Z", c, 10);
+    for (const x of [-96, -48, 4, 56]) P(g, `M${x} -106q22 18 34 42`, null, 5, "rgba(36,23,38,.45)"); P(g, "M-104 -86Q-60 -112 -4 -112", null, 9, "rgba(255,255,255,.45)"); }
+  if (o.hat === "wimple") { const c = o.hatCol ?? "#2f5a8a"; P(g, "M-136 -48C-150 -150 150 -150 136 -48C100 -96 -100 -96 -136 -48Z", c, 10); for (const x of [-78, -26, 26, 78]) E(g, x, -101 + Math.abs(x) * 0.16, 8, 8, "#f3c545", 4, true); P(g, "M-100 -108Q-50 -132 10 -128", null, 8, "rgba(255,255,255,.45)"); }
+  if (o.hat === "tam") { const c = o.hatCol ?? "#27336a";
+    P(g, "M-186 -112C-200 -196 -96 -236 20 -232C136 -228 204 -176 188 -112C170 -66 96 -92 2 -94C-94 -92 -166 -68 -186 -112Z", c, 11); P(g, "M-150 -150Q-110 -208 -30 -214", null, 12, "rgba(255,255,255,.42)"); P(g, "M-140 -116Q0 -152 150 -120", null, 4, "rgba(255,255,255,.2)");
+    g.beginPath(); g.arc(14, -240, 32, 0, 7); g.fillStyle = "#e2352c"; g.fill(); g.lineWidth = 9; g.strokeStyle = K; g.stroke(); E(g, 4, -251, 9, 7, "rgba(255,255,255,.7)");
+    for (const [a, b] of [[-24, -258], [16, -278], [52, -250]]) P(g, `M${14 + (a - 14) * 0.7} ${-240 + (b + 240) * 0.7}L${a} ${b}`, null, 6, "#e2352c");
+    P(g, "M-120 -104Q0 -132 122 -104L120 -62Q0 -92 -118 -62Z", "#f2ead8", 8); for (let i = 0; i < 8; i++) { const x = -112 + i * 29, y = -98 + (x * x) / 700; P(g, `M${x} ${y}h14v13h-14zM${x + 14} ${y + 13}h14v13h-14z`, "#c8302c", 0); } }
+  if (o.hair && !o.hat && o.hair[1] === "tonsure") { for (const k of [-1, 1]) P(g, `M${k * 112} 20C${k * 140} -50 ${k * 104} -96 ${k * 54} -98Q${k * 72} -70 ${k * 96} -62Q${k * 84} -30 ${k * 112} 20Z`, o.hair[0], 9); }
+  if (o.hair && !o.hat && o.hair[1] !== "tonsure") {
+    const [c, k] = o.hair;
+    if (k === "bun") P(g, "M-38 -128a40 34 0 1 1 78 0Z", c, 9);
+    P(g, { sweep: "M-118 8C-128 -90 -60 -140 12 -134C100 -130 132 -70 117 10C110 -36 92 -62 56 -72C10 -56 -50 -60 -86 -68C-102 -46 -110 -24 -118 8Z", spike: "M-116 -10L-138 -64L-102 -74L-106 -128L-58 -112L-28 -160L12 -120L62 -150L72 -104L118 -100L106 -64L134 -40L112 -8C96 -60 60 -72 0 -70C-60 -72 -96 -56 -116 -10Z", bun: "M-118 24C-128 -88 -60 -132 2 -132C76 -132 126 -80 116 24C104 -36 70 -74 4 -80C-60 -74 -100 -36 -118 24Z", wig: "M-124 34C-160 0 -150 -60 -122 -70C-130 -120 -70 -150 -40 -126C-10 -156 40 -150 54 -126C92 -146 134 -110 124 -70C154 -56 160 4 124 34C116 -30 70 -66 4 -84C-60 -66 -108 -30 -124 34Z", curl: "M-118 14C-150 0 -146 -44 -122 -54C-132 -96 -92 -122 -64 -110C-48 -146 6 -148 22 -124C58 -146 96 -122 94 -92C130 -88 142 -44 118 -24C134 -8 128 14 116 14C108 -40 70 -72 4 -74C-64 -72 -104 -40 -118 14Z" }[k as Exclude<typeof k, "tonsure">], c, 9);
+    for (let i = 0; i < 11; i++) { const x = -92 + i * 19; P(g, `M${x} ${-80 - 18 * Math.cos(x / 75)}Q${x * 0.85} -106 ${x * 0.5} -124`, null, 3, "rgba(36,23,38,.4)"); }
+    P(g, "M-62 -98Q-30 -120 10 -118", null, 10, "rgba(255,255,255,.6)");
+  }
+  const hc = o.hatCol ?? "#1d2650";
+  if (o.hat === "peeler" || o.hat === "top") {
+    P(g, "M-90 -70L-94 -226Q0 -246 98 -226L94 -70Z", hc, 10); P(g, "M-72 -214L-68 -92", null, 16, "rgba(255,255,255,.42)");
+    P(g, "M-90 -108L95 -108L94 -72L-89 -72Z", o.hat === "peeler" ? "#3657c4" : "#d9a441", 7);
+    P(g, "M-140 -62Q0 -94 142 -62Q140 -42 0 -50Q-140 -42 -140 -62Z", hc, 9);
+    if (o.hat === "peeler") P(g, "M2 -184l10 22 24 2-18 16 6 24-22-12-22 12 6-24-18-16 24-2z", "#f3c545", 5);
+  }
+  if (o.hat === "cap") { P(g, "M-118 -38Q-132 -130 4 -138Q136 -130 116 -38Q0 -70 -118 -38Z", hc, 10); P(g, "M-90 -54Q-84 -112 -10 -126M-40 -60Q-30 -114 10 -132M56 -58Q50 -108 20 -132", null, 4, "rgba(36,23,38,.4)"); P(g, "M-100 -44Q40 -84 152 -32Q60 -42 -100 -30Z", hc, 8); E(g, 4, -138, 11, 11, hc, 6); P(g, "M-74 -78Q-50 -112 -14 -118", null, 9, "rgba(255,255,255,.4)"); }
+  if (o.hat === "bonnet2") { const c = o.hatCol ?? "#f3e6c8", hr = o.hair?.[0] ?? "#6a3a1e";
+    for (const k of [-1, 1]) P(g, `M${k * 66} -96C${k * 120} -92 ${k * 136} -40 ${k * 122} 10C${k * 132} 30 ${k * 118} 52 ${k * 100} 44C${k * 108} 20 ${k * 96} 0 ${k * 104} -20C${k * 100} -50 ${k * 86} -70 ${k * 66} -96Z`, hr, 8);
+    P(g, "M-122 -50C-124 -120 -64 -140 4 -140C72 -140 126 -120 120 -50C92 -86 50 -98 4 -98C-46 -98 -94 -86 -122 -50Z", c, 9); P(g, "M-96 -86Q2 -112 98 -86", null, 6, "rgba(36,23,38,.3)"); P(g, "M-70 -116Q-30 -130 20 -128", null, 9, "rgba(255,255,255,.55)");
+    for (const k of [-1, 1]) { P(g, `M${k * 116} -6Q${k * 100} 80 ${k * 12} 118`, null, 22); P(g, `M${k * 116} -6Q${k * 100} 80 ${k * 12} 118`, null, 12, "#0b7a4e"); }
+    for (const k of [-1, 1]) P(g, `M2 120C${k * 30} 96 ${k * 64} 104 ${k * 58} 126C${k * 52} 146 ${k * 24} 138 2 120Z`, "#0b7a4e", 7);
+    P(g, "M-4 124L-24 172L-6 166ZM8 124L28 170L10 166Z", "#0b7a4e", 6); E(g, 2, 122, 12, 12, "#0fa56a", 6, true); }
+  if (o.hat === "bonnet") { P(g, "M-118 -10C-120 -90 -60 -126 4 -126C72 -126 122 -84 116 -10C96 -70 60 -88 4 -88C-58 -88 -96 -70 -118 -10Z", "#e0a94e", 8); P(g, "M-60 -104Q-20 -120 20 -116", null, 9, "rgba(255,255,255,.5)"); }
+  // glassy forehead / cheek glints
+  if (!o.hat) E2(g, -58, -46, 26, 15, -0.6, 0.3);
+  E2(g, -74, 34, 10, 20, 0.3, o.skin ? 0.22 : 0.55);
+  g.restore(); polish(g, HEAD_BOX.w, HEAD_BOX.h, 130, 150, 250);
+};
+
+/** body card: canvas 620 x 680 units, origin (310, 70) */
+export const BODY_BOX = { w: 620, h: 680, ox: 310, oy: 70 };
+export type Hand = [number, number];
+export type Held = "hanky" | "news" | "law" | "fold" | "papers" | null;
+const arm = (g: G, side: number, [hx, hy]: Hand, c: string) => {
+  const sx = side * 74, sy = 142, mx = (sx + hx) / 2, my = (sy + hy) / 2, dx = hx - sx, dy = hy - sy, l = Math.hypot(dx, dy) || 1, bend = Math.max(12, 120 - l * 0.45) * 1.5;
+  const d = `M${sx} ${sy}Q${mx + (dy > -40 ? side : -side * 0.2) * bend * Math.abs(dy / l) + 0} ${my + bend * 0.45 * Math.abs(dx / l)} ${hx} ${hy}`;
+  P(g, d, null, 20); P(g, d, null, 10, c);
+  g.save(); g.translate(hx, hy); g.scale(side, 1); P(g, "M-16 -12Q-18 -30 0 -28Q20 -28 20 -6Q20 18 0 18Q-18 16 -16 -12Z", "#fff8ec", 7); P(g, "M-14 -4q-16 -2 -12 -18", null, 7); P(g, "M6 4q8 2 12 -2", null, 4); g.restore();
+};
+export const drawBody = (g: G, o: Look, L: Hand, R: Hand, front: boolean, held: Held) => {
+  g.save(); g.translate(BODY_BOX.ox, BODY_BOX.oy);
+  if (!front) { arm(g, -1, L, o.c); arm(g, 1, R, o.c); }
+  const dress = o.kind === "dress", long = dress || o.kind === "habit";
+  const t = long ? "M-66 100C-92 170 -128 420 -134 556Q0 588 136 556C128 420 92 170 66 100Q0 88 -66 100Z" : "M-70 100C-98 158 -104 290 -78 332Q-50 356 0 356Q54 356 80 332C104 290 98 158 70 100Q0 86 -70 100Z";
+  P(g, t, o.c, 10); if (o.pat) P(g, t, pattern(g, o.pat), 0);
+  if (o.kind === "vest") { P(g, "M-34 98L0 196L36 98Z", "#fffaf0", 6); P(g, "M-12 112L14 112L22 190L2 214L-18 190Z", "#d9a441", 5); for (const y of [240, 276, 312]) E(g, 2, y, 7, 7, "#f3c545", 4, true); P(g, "M22 262q30 14 46 4", null, 4); }
+  if (o.kind === "uniform") { for (const y of [140, 180, 220]) E(g, 0, y, 8, 8, "#f3c545", 4, true); P(g, "M-95 256Q0 276 97 256L95 290Q0 310 -93 290Z", "#2a2030", 6); P(g, "M-18 262h36v34h-36z", "#f3c545", 5); P(g, "M-64 150h40v34h-40zM24 150h40v34H24z", null, 4); }
+  if (o.kind === "apron") { P(g, "M-52 160Q0 150 54 160L70 336Q0 360 -66 336Z", "#f2e2c4", 6); P(g, "M-30 220h62v44h-62z", "#e6d2ab", 4); P(g, "M-40 100L-30 162M40 100L32 162", null, 6); }
+  if (o.kind === "kid") P(g, "M-40 96Q0 130 42 96L58 124Q0 160 -54 124Z", "#d8443c", 6);
+  if (o.kind === "plain") { P(g, "M-40 96Q0 124 42 96L52 118Q0 150 -48 118Z", "#e8d9b8", 5); for (const y of [180, 226, 272]) E(g, 0, y, 7, 7, "#3a2418", 3); P(g, "M-64 230h40v40h-40z", "#a06a48", 5); P(g, "M-56 238l24 24", null, 3); }
+  if (o.kind === "cloak") { P(g, "M-40 100Q0 92 42 100L54 350Q0 360 -52 350Z", "#f2e2c4", 5); for (const y of [186, 222, 258, 294, 328]) E(g, 1, y, 7, 7, "#f3c545", 4, true); P(g, "M-70 100C-104 150 -122 300 -104 366L-50 356Q-34 220 -30 120Z", o.c, 8); P(g, "M70 100C104 150 122 300 106 366L54 356Q36 220 32 120Z", o.c, 8); P(g, "M-30 124Q-34 224 -50 354M32 124Q36 224 54 354", null, 11, "#f3c545"); P(g, "M-72 98Q-60 150 -30 152Q-14 130 2 154Q16 130 34 152Q62 150 74 98Q0 124 -72 98Z", "#fffdf6", 6); P(g, "M-52 122l6 10M-28 134l4 10M52 122l-6 10M30 134l-4 10", null, 4, "rgba(36,23,38,.45)"); P(g, "M-14 300h30v26h-30z", "#f3c545", 6); P(g, "M-52 312H-14M16 312H54", null, 14, "#5a2f1c"); }
+  if (o.kind === "tunic") { P(g, "M-42 98L0 150L42 98Q0 90 -42 98Z", "#f2e2c4", 6); P(g, "M0 152V246", null, 6); for (const y of [168, 196, 224]) P(g, `M-14 ${y}L14 ${y + 16}M14 ${y}L-14 ${y + 16}`, null, 4); P(g, "M-90 252Q0 276 90 252L92 288Q0 312 -92 288Z", "#5a2f1c", 6); P(g, "M-20 262h38v36h-38z", "#f3c545", 6); P(g, "M36 290Q26 342 58 344Q90 340 76 290Z", "#7a4a28", 6); P(g, "M-76 324Q0 348 78 324", null, 12, "#6a2a48"); }
+  if (o.kind === "habit") { P(g, "M-62 94Q0 190 64 94Q40 128 0 130Q-40 128 -62 94Z", "rgba(0,0,0,.28)", 6); P(g, "M-84 270Q0 292 84 270", null, 13, "#e8d6a8"); P(g, "M-20 282Q-30 350 -22 410M2 284Q4 340 14 384", null, 9, "#e8d6a8"); }
+  if (o.kind === "coat") { P(g, "M-70 100C-98 158 -104 290 -84 340L-20 352L-12 110Z", "rgba(0,0,0,.14)", 5); P(g, "M70 100C98 158 104 290 84 340L24 352L14 110Z", "rgba(0,0,0,.14)", 5); P(g, "M-30 94Q0 108 32 94L40 150Q18 138 2 168Q-14 138 -36 150Z", "#fffaf0", 6); for (const y of [196, 236, 276, 316]) E(g, -24, y, 7, 7, "#f3c545", 4, true); P(g, "M30 262q26 10 46 2", null, 4); }
+  if (dress) { P(g, "M-74 100Q0 170 76 100L92 170Q0 236 -90 170Z", "#2f8f9c", 7); P(g, "M-60 330Q0 350 62 330L110 556Q0 580 -108 556Z", "#fff3e0", 6); }
+  const a = g.createLinearGradient(-110, 0, 110, 0); a.addColorStop(0, "rgba(255,255,255,.34)"); a.addColorStop(0.3, "rgba(255,255,255,0)"); a.addColorStop(0.6, "rgba(58,32,128,0)"); a.addColorStop(1, "rgba(58,32,128,.45)"); P(g, t, a, 0);
+  P(g, "M-74 150Q-90 230 -74 306", null, 13, "rgba(255,255,255,.5)");
+  { const c = g.createLinearGradient(0, 92, 0, 150); c.addColorStop(0, "rgba(40,16,80,.5)"); c.addColorStop(1, "rgba(40,16,80,0)"); g.save(); g.clip(new Path2D(t)); g.fillStyle = c; g.fillRect(-120, 88, 240, 70); g.restore(); }
+  E2(g, -52, 168, 16, 40, 0.16, 0.2); E2(g, 60, 300, 16, 30, -0.2, 0.16);
+  if (held) {
+    const cx = (L[0] + R[0]) / 2, cy = (L[1] + R[1]) / 2, w = Math.max(60, (R[0] - L[0]) / 2);
+    g.save(); g.translate(cx, cy);
+    const col = held === "news" || held === "papers" ? "#ece4d2" : held === "law" ? "#f0dfb8" : "#fff6e0";
+    P(g, `M${-w} -14Q${-w / 2} -24 0 -14T${w} -16L${w - 2} 112Q${w / 2} 124 0 112T${-w + 2} 114Z`, col, 7);
+    const T = (s: string, y: number, z: number, c: string) => { g.fillStyle = c; g.font = `900 ${z}px Georgia, serif`; g.textAlign = "center"; g.fillText(s, 0, y, w * 1.8); };
+    if (held === "hanky") { T("POLITICAL", 22, 26, "#c0353a"); T("HANDKERCHIEF", 42, 18, "#c0353a"); }
+    if (held === "news" || held === "papers") T("THE NEWS", 26, 28, K);
+    if (held === "law") { T("THE LAW", 24, 26, K); T("PAPER", 48, 28, "#c0353a"); }
+    if (held === "fold") { P(g, `M0 -14V112M${-w} 48H${w}`, null, 3, "#b9a98c"); T("POLITICAL", 24, 22, "#c0353a"); }
+    else for (let i = 0; i < 3; i++) P(g, `M${-w + 16} ${62 + i * 15}H${w - 16}`, null, 4, "#887a80");
+    g.restore();
+  }
+  if (front) { arm(g, -1, L, o.c); arm(g, 1, R, o.c); }
+  g.restore(); polish(g, BODY_BOX.w, BODY_BOX.h, 235, 180, 230);
+};
+
+/** leg card: canvas 140 x 280 units, hip at (60, 20) */
+export const LEG_BOX = { w: 140, h: 280, ox: 60, oy: 20 };
+export const drawLeg = (g: G, bend: number) => {
+  g.save(); g.translate(LEG_BOX.ox, LEG_BOX.oy);
+  P(g, `M0 0Q${10 + bend * 30} 110 0 ${212 - Math.abs(bend) * 16}`, null, 18);
+  const y = 226 - Math.abs(bend) * 16; P(g, `M-18 ${y}Q-16 ${y - 22} 6 ${y - 18}Q40 ${y - 18} 44 ${y}Z`, "#6a4530", 7); P(g, `M-4 ${y - 12}q10 -4 20 0`, null, 6, "rgba(255,255,255,.75)"); P(g, `M-3 10Q${4 + bend * 30} 110 -3 ${190}`, null, 4, "rgba(150,120,220,.55)");
+  g.restore();
+};
